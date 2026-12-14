@@ -1,2 +1,0 @@
-# Meetroom
-Opensource meeting rooms

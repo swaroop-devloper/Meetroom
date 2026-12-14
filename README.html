@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meetroom</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#E8EDF4; --ink:#14213D; --muted:#56627A; --card:#FFFFFF; --line:#CBD5E3;
+  --accent:#2B59FF; --accent-ink:#FFFFFF; --danger:#D6334A; --call:#0E1626;
+  --display:'Bricolage Grotesque',system-ui,sans-serif; --body:'Figtree',system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#0E1626;--ink:#EAF0FA;--muted:#9AA7BF;--card:#16223A;--line:#2A3956;--accent:#5C82FF;--call:#070C16}
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);line-height:1.5}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+/* Lobby */
+#lobby{min-height:100%;display:grid;place-items:center;padding:24px}
+.wrap{width:100%;max-width:880px;display:grid;grid-template-columns:1.1fr 1fr;gap:48px;align-items:center}
+h1{font-family:var(--display);font-weight:800;font-size:clamp(2.4rem,6vw,4rem);line-height:1;letter-spacing:-.03em;margin:0 0 16px}
+.lede{color:var(--muted);max-width:34ch;margin:0}
+form{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:28px;display:grid;gap:18px}
+label{display:grid;gap:6px;font-weight:600;font-size:.95rem}
+input[type=text]{background:transparent;border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;width:100%}
+input[type=text]:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent)}
+.row{display:flex;gap:10px}
+.row input{flex:1}
+.checks{display:flex;gap:20px;flex-wrap:wrap;font-weight:500}
+.checks label{display:flex;align-items:center;gap:8px;font-weight:500}
+.btn{border:0;border-radius:12px;padding:12px 18px;font-weight:600;cursor:pointer;background:var(--accent);color:var(--accent-ink)}
+.btn:hover{filter:brightness(1.08)}
+.btn.ghost{background:transparent;border:1.5px solid var(--line);color:var(--ink)}
+.btn.big{padding:14px 18px;font-size:1.05rem}
+.err{color:var(--danger);font-size:.9rem;min-height:1.3em;margin:0}
+
+/* Call */
+#call{display:none;position:fixed;inset:0;background:var(--call);color:#fff;grid-template-rows:auto 1fr auto}
+body.in-call #call{display:grid}
+body.in-call #lobby{display:none}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px}
+.top strong{font-family:var(--display);font-size:1.05rem}
+.top span{color:#9AA7BF;font-size:.9rem;margin-left:10px}
+#stage{min-height:0}
+#stage iframe{width:100%;height:100%;border:0;display:block}
+.bar{display:flex;justify-content:center;gap:10px;padding:12px;flex-wrap:wrap}
+.bar .btn{background:#1D2B47;color:#fff;min-width:96px}
+.bar .btn[aria-pressed=true]{background:#fff;color:#14213D}
+.bar .btn.leave{background:var(--danger);color:#fff}
+.top .btn{background:#1D2B47;color:#fff;padding:8px 14px}
+
+@media (max-width:760px){.wrap{grid-template-columns:1fr;gap:28px}}
+@media (prefers-reduced-motion:no-preference){.btn{transition:filter .15s}}
+</style>
+</head>
+<body>
+
+<main id="lobby">
+  <div class="wrap">
+    <div>
+      <h1>Meet in one link.</h1>
+      <p class="lede">Name a room, share the link, and anyone can join from a browser. No account needed.</p>
+    </div>
+    <form id="joinForm" autocomplete="off">
+      <label>Your name
+        <input type="text" id="name" maxlength="40" placeholder="e.g. Swaroop" required>
+      </label>
+      <label>Room name
+        <div class="row">
+          <input type="text" id="room" maxlength="60" placeholder="team-standup" required>
+          <button type="button" class="btn ghost" id="newRoom">New</button>
+        </div>
+      </label>
+      <div class="checks">
+        <label><input type="checkbox" id="startMuted"> Join muted</label>
+        <label><input type="checkbox" id="startVideoOff"> Camera off</label>
+      </div>
+      <p class="err" id="err" role="alert"></p>
+      <button class="btn big" type="submit">Join meeting</button>
+    </form>
+  </div>
+</main>
+
+<section id="call" aria-label="Meeting">
+  <div class="top">
+    <div><strong id="roomTitle"></strong><span id="count">1 in the room</span></div>
+    <button class="btn" id="copyLink">Copy invite link</button>
+  </div>
+  <div id="stage"></div>
+  <div class="bar">
+    <button class="btn" id="bMic" aria-pressed="false">Mute</button>
+    <button class="btn" id="bCam" aria-pressed="false">Stop video</button>
+    <button class="btn" id="bShare">Share screen</button>
+    <button class="btn" id="bChat">Chat</button>
+    <button class="btn" id="bTile">Tile view</button>
+    <button class="btn leave" id="bLeave">Leave</button>
+  </div>
+</section>
+
+<script>
+/* ---- Config ----
+   meet.jit.si is fine for testing. For production, self-host Jitsi
+   or use 8x8 JaaS, then set DOMAIN to your server (e.g. 'meet.yourdomain.com').
+   If you use JaaS or JWT auth, pass your token in options.jwt below. */
+const DOMAIN = 'meet.jit.si';
+const ROOM_PREFIX = 'meetroom-'; // avoids clashing with popular room names on the public server
+
+const $ = id => document.getElementById(id);
+let api = null, muted = false, camOff = false, participants = 1;
+
+const words = ['quiet','amber','north','swift','linen','cedar','lunar','brisk','delta','mango'];
+const nouns = ['river','harbor','studio','garden','signal','bridge','table','lantern','summit','orbit'];
+const pick = a => a[Math.floor(Math.random()*a.length)];
+const randomRoom = () => `${pick(words)}-${pick(nouns)}-${Math.floor(100+Math.random()*900)}`;
+const slug = s => s.trim().toLowerCase().replace(/[^a-z0-9-_]+/g,'-').replace(/^-+|-+$/g,'');
+
+// Prefill from invite link (#room-name) and remembered name
+$('room').value = decodeURIComponent(location.hash.slice(1)) || randomRoom();
+try { $('name').value = localStorage.getItem('meetroom:name') || ''; } catch(e){}
+$('newRoom').onclick = () => { $('room').value = randomRoom(); };
+
+function loadApi(){
+  return new Promise((resolve,reject)=>{
+    if (window.JitsiMeetExternalAPI) return resolve();
+    const s = document.createElement('script');
+    s.src = `https://${DOMAIN}/external_api.js`;
+    s.onload = resolve;
+    s.onerror = () => reject(new Error('Could not load the meeting service. Check your connection and the DOMAIN setting.'));
+    document.head.appendChild(s);
+  });
+}
+
+$('joinForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('err').textContent = '';
+  const name = $('name').value.trim();
+  const room = slug($('room').value);
+  if (!name || !room) { $('err').textContent = 'Enter your name and a room name.'; return; }
+  try { localStorage.setItem('meetroom:name', name); } catch(e){}
+  try { await loadApi(); } catch(err){ $('err').textContent = err.message; return; }
+  startMeeting(name, room);
+});
+
+function startMeeting(name, room){
+  location.hash = room;
+  $('roomTitle').textContent = room;
+  document.title = `${room} · Meetroom`;
+  document.body.classList.add('in-call');
+  muted = $('startMuted').checked; camOff = $('startVideoOff').checked;
+  participants = 1; updateUI();
+
+  api = new JitsiMeetExternalAPI(DOMAIN, {
+    roomName: ROOM_PREFIX + room,
+    parentNode: $('stage'),
+    width: '100%', height: '100%',
+    userInfo: { displayName: name },
+    // jwt: 'YOUR_JWT_HERE',   // for JaaS / token auth
+    configOverwrite: {
+      prejoinPageEnabled: false,
+      startWithAudioMuted: muted,
+      startWithVideoMuted: camOff,
+      disableDeepLinking: true,
+      toolbarButtons: []        // we use our own control bar
+    },
+    interfaceConfigOverwrite: {
+      TOOLBAR_BUTTONS: [], SHOW_JITSI_WATERMARK: false, SHOW_BRAND_WATERMARK: false,
+      MOBILE_APP_PROMO: false
+    }
+  });
+
+  api.addListener('participantJoined', () => { participants++; updateUI(); });
+  api.addListener('participantLeft',   () => { participants = Math.max(1, participants-1); updateUI(); });
+  api.addListener('audioMuteStatusChanged', d => { muted = d.muted; updateUI(); });
+  api.addListener('videoMuteStatusChanged', d => { camOff = d.muted; updateUI(); });
+  api.addListener('readyToClose', leave);
+}
+
+function updateUI(){
+  $('count').textContent = participants === 1 ? '1 in the room' : `${participants} in the room`;
+  $('bMic').textContent = muted ? 'Unmute' : 'Mute';
+  $('bMic').setAttribute('aria-pressed', muted);
+  $('bCam').textContent = camOff ? 'Start video' : 'Stop video';
+  $('bCam').setAttribute('aria-pressed', camOff);
+}
+
+function leave(){
+  if (api){ api.dispose(); api = null; }
+  document.body.classList.remove('in-call');
+  document.title = 'Meetroom';
+}
+
+$('bMic').onclick   = () => api && api.executeCommand('toggleAudio');
+$('bCam').onclick   = () => api && api.executeCommand('toggleVideo');
+$('bShare').onclick = () => api && api.executeCommand('toggleShareScreen');
+$('bChat').onclick  = () => api && api.executeCommand('toggleChat');
+$('bTile').onclick  = () => api && api.executeCommand('toggleTileView');
+$('bLeave').onclick = () => { api && api.executeCommand('hangup'); leave(); };
+
+$('copyLink').onclick = async () => {
+  const link = location.href;
+  try { await navigator.clipboard.writeText(link); $('copyLink').textContent = 'Link copied'; }
+  catch(e){ prompt('Copy this link:', link); }
+  setTimeout(()=>$('copyLink').textContent='Copy invite link', 1800);
+};
+</script>
+</body>
+</html>
